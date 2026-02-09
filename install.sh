@@ -171,25 +171,56 @@ configure_firewall() {
     fi
 }
 
-# Function to create desktop shortcut
-create_desktop_shortcut() {
-    if [[ -d "$HOME/Desktop" ]]; then
-        print_status "Creating desktop shortcut..."
-        
-        cat > "$HOME/Desktop/Eero Dashboard.desktop" <<EOF
+# Function to configure kiosk mode
+configure_kiosk_mode() {
+    # Only configure kiosk mode on Raspberry Pi with desktop environment
+    if [[ -f /proc/device-tree/model ]] && grep -q "Raspberry Pi" /proc/device-tree/model 2>/dev/null; then
+        if [[ -n "$DISPLAY" ]] || [[ -d /usr/share/xsessions ]]; then
+            print_status "Configuring kiosk mode for fullscreen display..."
+            
+            # Install Chromium if not present
+            if ! command -v chromium-browser &> /dev/null; then
+                print_status "Installing Chromium browser..."
+                sudo apt install -y chromium-browser
+            fi
+            
+            # Create autostart directory
+            mkdir -p "$HOME/.config/autostart"
+            
+            # Create autostart desktop entry for kiosk mode
+            cat > "$HOME/.config/autostart/eero-dashboard.desktop" <<EOF
 [Desktop Entry]
-Version=1.0
 Type=Application
-Name=Eero Dashboard
-Comment=Network monitoring dashboard
-Exec=xdg-open http://localhost:${PORT}
-Icon=network-workgroup
-Terminal=false
-Categories=Network;
+Name=Eero Dashboard Kiosk
+Comment=Launch Eero Dashboard in fullscreen kiosk mode
+Exec=chromium-browser --start-fullscreen --kiosk --noerrdialogs --disable-infobars --no-first-run --disable-session-crashed-bubble --disable-features=TranslateUI http://localhost:${PORT}
+Hidden=false
+NoDisplay=false
+X-GNOME-Autostart-enabled=true
 EOF
-        
-        chmod +x "$HOME/Desktop/Eero Dashboard.desktop"
-        print_success "Desktop shortcut created"
+            
+            chmod +x "$HOME/.config/autostart/eero-dashboard.desktop"
+            
+            # Disable screen blanking for kiosk mode
+            if command -v xset &> /dev/null; then
+                # Add to autostart to disable screen blanking
+                cat > "$HOME/.config/autostart/disable-screensaver.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Disable Screen Blanking
+Exec=bash -c "xset s off; xset -dpms; xset s noblank"
+Hidden=false
+NoDisplay=false
+X-GNOME-Autostart-enabled=true
+EOF
+                chmod +x "$HOME/.config/autostart/disable-screensaver.desktop"
+            fi
+            
+            print_success "Kiosk mode configured - dashboard will launch fullscreen on boot"
+            print_status "Screen blanking disabled for continuous display"
+        else
+            print_warning "Desktop environment not detected - skipping kiosk mode setup"
+        fi
     fi
 }
 
@@ -241,6 +272,14 @@ show_completion() {
     echo "   3. Add your Eero networks and authenticate"
     echo "   4. Enjoy monitoring your network!"
     echo
+    if [[ -f "$HOME/.config/autostart/eero-dashboard.desktop" ]]; then
+        echo "🖥️  Kiosk Mode:"
+        echo "   ✅ Fullscreen kiosk mode configured"
+        echo "   ✅ Dashboard will auto-launch on boot"
+        echo "   ✅ Screen blanking disabled"
+        echo "   💡 Reboot to start kiosk mode: sudo reboot"
+        echo
+    fi
     echo "📚 Documentation: https://github.com/Drew-CodeRGV/eero-dashboard-pi"
     echo "🐛 Issues: https://github.com/Drew-CodeRGV/eero-dashboard-pi/issues"
     echo
@@ -260,7 +299,7 @@ main() {
     install_dashboard
     create_service
     configure_firewall
-    create_desktop_shortcut
+    configure_kiosk_mode
     start_services
     show_completion
 }
